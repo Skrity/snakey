@@ -3,6 +3,10 @@ use rand::{thread_rng, Rng};
 use std::env::args;
 use std::sync::mpsc;
 use std::thread;
+use termion;
+use termion::event::Key;
+use termion::input::TermRead;
+
 
 // TODO: spawn more food later on in the game
 // TODO: detect collision with whole body
@@ -17,21 +21,12 @@ enum GameState {
 }
 
 fn main() {
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        loop {
-            match getch() {
-                'w' => tx.send(SnakeDirection::Up).unwrap(),
-                'a' => tx.send(SnakeDirection::Left).unwrap(),
-                's' => tx.send(SnakeDirection::Down).unwrap(),
-                'd' => tx.send(SnakeDirection::Right).unwrap(),
-                'q' => std::process::exit(0),
-                x => {
-                    println!("Invalid input: {}", x);
-                }
-            }
-        }
-    });
+    // let (tx, rx) = mpsc::channel();
+    let mut stdout = std::io::stdout().into_raw_mode().unwrap();
+    // let stdin = std::io::stdin().asyn;
+    let mut stdin = termion::async_stdin().keys();
+    use termion::raw::IntoRawMode;
+
     let cmdline: Vec<String> = args().collect();
     let mut x = match cmdline.len() {
         1 => {Field{size_x: 25, size_y: 10, ..Default::default()}},
@@ -39,16 +34,24 @@ fn main() {
         _ => {println!("Takes 0 or 3 arguments: [wrap_around] [size_x] [size_y]"); return}
     };
     x.snake = Snake::new();
+
     x.print();
     println!("Controls: w, a, s, d | Field size: {}x{} | Wrap around: {}", x.size_x, x.size_y, if x.wraps {"allowed"} else {"forbidden"});
     let mut iteration: u32 = 0;
-    x.snake.change_direction(rx.recv().unwrap());
+    match stdin.next() {
+        Some(Ok(termion::event::Key::Char('w'))) => x.snake.change_direction(SnakeDirection::Up),
+        Some(Ok(termion::event::Key::Char('a'))) => x.snake.change_direction(SnakeDirection::Left),
+        Some(Ok(termion::event::Key::Char('s'))) => x.snake.change_direction(SnakeDirection::Down),
+        Some(Ok(termion::event::Key::Char('d'))) => x.snake.change_direction(SnakeDirection::Right),
+        Some(Ok(termion::event::Key::Char('q'))) => std::process::exit(0),
+        _ => {}
+    }
     let mut running = GameState::Running;
     while running == GameState::Running {
         (iteration, _) = iteration.overflowing_add(1);
-        if let Ok(dir) = rx.try_recv() {
-            x.snake.change_direction(dir);
-        }
+        // if let Ok(dir) = rx.try_recv() {
+        //     x.snake.change_direction(dir);
+        // }
         if iteration % 10 == 0 {
             x.snake.make_move((x.size_x, x.size_y), &mut x.food);
             if x.snake.detect_self_collision() || (!x.wraps && x.snake.detect_wrapping()) {  running = GameState::Over }
@@ -61,7 +64,7 @@ fn main() {
             x.food.push(x.find_place_for_food())
         }
         x.print();
-        thread::sleep(std::time::Duration::from_millis(10))
+        thread::sleep(std::time::Duration::from_millis(100))
     };
     match running {
         GameState::Running => unreachable!(),
@@ -248,7 +251,8 @@ fn wrap_dec(u: u32, constraint: u32, wrapped: &mut bool) -> u32 {
 
 impl Field {
     fn print(&self) {
-        print!("\x1B[2J\x1B[1;1H");
+        // print!("\x1B[2J\x1B[1;1H");
+        termion::cursor::Goto(1, 1);
         Buffer::new(self.size_x, self.size_y).draw_food(&self.food).draw_snake(&self.snake.points).print(true);
     }
 
@@ -316,12 +320,12 @@ impl Buffer {
     }
 }
 
-extern {
-    fn _getch() -> core::ffi::c_char;
-}
+// extern {
+//     fn _getch() -> core::ffi::c_char;
+// }
 
-fn getch() -> char {
-    unsafe {
-        _getch() as u8 as char
-    }
-}
+// fn getch() -> char {
+//     unsafe {
+//         _getch() as u8 as char
+//     }
+// }
